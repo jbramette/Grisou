@@ -56,8 +56,9 @@ const receive = {
     S.rooms = m.rooms;
     if (S.ui?.kind !== 'home') {
       if (S.room) history.replaceState(null, '', location.pathname); // on vient de partir : ne pas suivre son lien
-      S.room = null; home(); followLink();
+      S.room = null; home();
     } else S.ui.update();
+    followLink(); // l'accueil peut déjà être affiché quand la connexion s'établit
   },
   left() { S.room = null; history.replaceState(null, '', location.pathname); },
   room(m) { const before = S.room; S.room = m.room; showRoom(before, m.event); },
@@ -67,7 +68,11 @@ const receive = {
 };
 const linkId = () => /^#\/r\/([\w-]+)$/.exec(location.hash)?.[1];
 function followLink() { const id = linkId(); if (id) { history.replaceState(null, '', location.pathname); send('join', { id }); } }
-addEventListener('hashchange', () => { if (!S.room) followLink(); });
+addEventListener('hashchange', () => {
+  if (!S.room) { if (S.me) followLink(); return; }
+  if (linkId() && linkId() !== S.room.id) toast('Quittez d\'abord cette galerie pour rejoindre l\'autre.', 'bad');
+  history.replaceState(null, '', `#/r/${S.room.id}`);
+});
 
 function askPassword(m) {
   document.querySelector('dialog.ask')?.remove();
@@ -192,7 +197,8 @@ function waiting() {
     try { await navigator.clipboard.writeText(link.value); } catch { link.select(); document.execCommand('copy'); }
     copy.textContent = 'Copié'; setTimeout(() => { copy.textContent = 'Copier'; }, 1500);
   } }, 'Copier');
-  const top = shell('waiting', h('section', { class: 'plate' }, h('h2', {}, 'Salle des lampes'), h('p', {}, S.room.locked ? 'Envoyez ce lien à vos amis, avec le mot de passe.' : 'Envoyez ce lien à vos amis.'), h('div', { class: 'row' }, link, copy), info), chat.el);
+  const top = shell('waiting', h('section', { class: 'plate' }, h('h2', {}, 'Salle des lampes'), h('p', {}, S.room.locked ? 'Envoyez ce lien à vos amis, avec le mot de passe.' : 'Envoyez ce lien à vos amis.'), h('div', { class: 'row' }, link, copy),
+    ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && h('p', { class: 'note bad' }, 'Ce lien ne marche que sur cet ordinateur. Pour inviter quelqu\'un, ouvrez Grisou avec l\'adresse réseau de la machine ou son adresse en ligne.'), info), chat.el);
   return { update() {
     top();
     const r = S.room, host = r.host === r.me, enough = r.players.length >= r.min;
