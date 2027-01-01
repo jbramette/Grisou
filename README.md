@@ -2,6 +2,22 @@
 
 Jeu de déduction au laser, en ligne, de 1 à 6 joueurs. Création originale : nom, gemmes, mélanges de lumière, visuels et sons.
 
+![Une partie en cours : le plan de la mine adverse, les lasers tracés et la liste des tirs](docs/partie.jpg)
+
+## Aperçu
+
+**Accueil** : ouvrir une galerie, avec ou sans mot de passe, ou en rejoindre une.
+
+![Écran d'accueil avec le formulaire de création et les galeries ouvertes](docs/accueil.jpg)
+
+**Placement** : cacher ses gemmes à la souris ou au clavier.
+
+![Grille de placement avec les sept gemmes posées](docs/placement.jpg)
+
+**Fin de partie** : la vraie mine et le trajet réel des lasers sont révélés.
+
+![Écran de victoire avec la mine adverse révélée](docs/victoire.jpg)
+
 ## Lancer
 
     npm install
