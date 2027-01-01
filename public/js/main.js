@@ -1,4 +1,4 @@
-import { PIECES, pieceSet, portLabel, randomLayout } from './engine.js';
+import { PIECES, pieceSet, portLabel, randomLayout, buildGrid, trace } from './engine.js';
 import { Board } from './board.js';
 import { gemIcon, mixInfo, GEM_COLORS } from './gems.js';
 import * as audio from './audio.js';
@@ -208,6 +208,20 @@ function waiting() {
   } };
 }
 
+/** Ligne du journal pour un laser. `ok` : accord avec le plan, ou `null` si la question ne se pose pas. */
+function shotRow(e, b, refresh, ok = null) {
+  const hover = v => { b.hoverShot = v ? e.n : null; b.render(); };
+  return h('button', { class: `shot ${b.focus === e.n ? 'on' : ''}`, 'aria-pressed': b.focus === e.n, onpointerenter: ev => { if (ev.pointerType !== 'touch') hover(true); }, onpointerleave: () => hover(false), onclick: () => { b.focus = b.focus === e.n ? null : e.n; b.render(); refresh(); } },
+    h('small', {}, e.n), h('b', {}, portLabel(e.in)), h('span', { class: 'arrow' }, e.out === e.in ? '↩' : '→'), h('b', {}, e.out === null ? '–' : portLabel(e.out)), swatch(e),
+    ok !== null && h('span', { class: `fit ${ok ? 'yes' : 'no'}`, title: ok ? 'Concorde avec votre plan' : 'Contredit votre plan' }, ok ? '✓' : '✗'));
+}
+/** Étincelles à l'entrée puis à la sortie d'un laser. */
+function glow(b, shot) {
+  const c = shot.out === null ? '#8d7aa8' : mixInfo(shot.mix).color;
+  burst(...b.portCenter(shot.in), '#ffcf70', 16, 3);
+  if (shot.out !== null) setTimeout(() => { if (b.el.isConnected) burst(...b.portCenter(shot.out), c, shot.mix.includes('L') ? 46 : 28, 5); }, 420);
+}
+
 /** Réserve de gemmes et boutons d'édition pour un plateau. */
 function editor(board, ids, extra = []) {
   const tray = h('div', { class: 'tray' }), tool = (t, k, f, c = '') => h('button', { class: `btn small ${c}`, title: k && `Touche ${k}`, onclick: f }, t, k && h('kbd', {}, k));
@@ -231,9 +245,25 @@ function editor(board, ids, extra = []) {
 
 function placing() {
   const r = S.room, ids = pieceSet(r.opts), store = `grisou.mine/${r.id}/${r.game}`;
-  const board = new Board({ editable: true, ids, label: 'Votre mine', onSound: play, onChange: () => { sessionStorage.setItem(store, JSON.stringify(board.layout)); refresh(); } });
+  const board = new Board({ editable: true, ids, label: 'Votre mine', onSound: play, onChange: () => { sessionStorage.setItem(store, JSON.stringify(board.layout)); retrace(); refresh(); },
+    onPort(p) {
+      const s = board.shotAt(p);
+      if (s) { board.focus = board.focus === s.n ? null : s.n; board.render(); return refresh(); }
+      tests.push({ n: (tests.at(-1)?.n ?? 0) + 1, port: p });
+      retrace();
+      const shot = board.shots.at(-1);
+      board.fire(shot); play('laser', shot); glow(board, shot); refresh();
+    } });
+  // Tirs d'essai : calculés ici sur sa propre mine, jamais envoyés, et rejoués dès qu'une gemme bouge.
+  let tests = [];
+  const retrace = () => {
+    const grid = buildGrid(board.layout);
+    board.setShots(tests.map(t => { const { in: from, out, mix } = trace(grid, t.port); return { kind: 'shot', n: t.n, in: from, out, mix }; }));
+  };
+  const trials = h('div', { class: 'log' }), wipe = h('button', { class: 'btn small', onclick: () => { tests = []; board.focus = board.hoverShot = null; retrace(); refresh(); play('remove'); } }, 'Effacer');
+  const all = h('label', { class: 'check' }, h('input', { type: 'checkbox', onchange: e => { board.showAll = e.target.checked; board.render(); } }), 'Tracer tous les lasers');
   const saved = r.layout ?? JSON.parse(sessionStorage.getItem(store) ?? 'null');
-  if (saved) { board.setLayout(saved); board.history = []; }
+  if (saved) board.layout = saved; // sans setLayout : onChange a besoin des éléments créés plus bas
   const rand = h('button', { class: 'btn small', onclick: () => board.setLayout(randomLayout(ids), 'place') }, 'Au hasard');
   const ed = editor(board, ids, [rand]), note = h('p', { class: 'note' }), go = h('button', { class: 'btn primary big', onclick: () => { if (ready()) send('unready'); else send('ready', { layout: board.layout }); } });
   const ready = () => S.room.players.find(p => p.pid === S.room.me).ready;
@@ -243,8 +273,11 @@ function placing() {
     go.disabled = !ok && !on; go.textContent = on ? 'Modifier ma mine' : 'Ma mine est prête';
     note.textContent = on ? 'Mine scellée. Votre adversaire termine la sienne.' : bad.size ? 'Les gemmes en orange se chevauchent ou se touchent par une face.' : missing.length ? `Encore ${plural(missing.length, 'gemme')} à cacher. Glissez-les sur la grille, cliquez pour les pivoter.` : 'Tout est en place. Seul le serveur verra cette grille.';
     note.classList.toggle('bad', bad.size > 0);
+    wipe.disabled = !tests.length;
+    trials.replaceChildren(...board.shots.length ? [...board.shots].reverse().map(e => shotRow(e, board, refresh)) : [h('p', { class: 'empty' }, 'Cliquez un port autour de la grille pour voir comment un laser traverse votre mine. Votre adversaire n\'en saura rien.')]);
   };
-  const top = shell('placing', h('section', { class: 'plate side' }, h('h2', {}, 'Cachez vos gemmes'), note, ed.tray, go), h('section', { class: 'table' }, board.el, ed.tools), chat.el);
+  const top = shell('placing', h('section', { class: 'plate side' }, h('h2', {}, 'Cachez vos gemmes'), note, ed.tray, go), h('section', { class: 'table' }, board.el, ed.tools),
+    h('div', { class: 'right' }, h('section', { class: 'plate logs' }, h('div', { class: 'row between' }, h('h2', {}, 'Tirs d\'essai'), wipe), all, trials), chat.el));
   return { board, update() { top(); refresh(); } };
 }
 
@@ -283,10 +316,7 @@ function hunt() {
   const entry = (e, b, mineSide) => {
     if (e.kind === 'guess') return h('div', { class: `shot flat ${e.ok ? 'good' : 'wrong'}` }, h('small', {}, e.n), e.ok ? 'Plan exact' : 'Plan faux');
     if (e.kind === 'probe') return h('div', { class: 'shot flat' }, h('small', {}, e.n), `Case ${e.x + 1}, ${e.y + 1}`, h('span', { class: 'swatch', style: `--c:${e.found === 'vide' ? '#a7b0ad' : e.found === 'obsidienne' ? '#8d7aa8' : e.found === 'quartz' ? GEM_COLORS.quartz : e.found === 'L' ? GEM_COLORS.lune : mixInfo(e.found).color}` }, { vide: 'vide', R: 'rubis', V: 'émeraude', B: 'saphir', L: 'pierre de lune' }[e.found] ?? e.found));
-    const ok = mineSide || b.agrees(e), hover = v => { b.hoverShot = v ? e.n : null; b.render(); };
-    return h('button', { class: `shot ${b.focus === e.n ? 'on' : ''}`, 'aria-pressed': b.focus === e.n, onpointerenter: ev => { if (ev.pointerType !== 'touch') hover(true); }, onpointerleave: () => hover(false), onclick: () => { b.focus = b.focus === e.n ? null : e.n; b.render(); refresh(); } },
-      h('small', {}, e.n), h('b', {}, portLabel(e.in)), h('span', { class: 'arrow' }, e.out === e.in ? '↩' : '→'), h('b', {}, e.out === null ? '–' : portLabel(e.out)), swatch(e),
-      !mineSide && h('span', { class: `fit ${ok ? 'yes' : 'no'}`, title: ok ? 'Concorde avec votre plan' : 'Contredit votre plan' }, ok ? '✓' : '✗'));
+    return shotRow(e, b, refresh, mineSide ? null : b.agrees(e));
   };
   const refresh = () => {
     const r = S.room, { missing, bad } = board.status(), over = r.phase === 'over', shots = r.log.filter(e => e.kind === 'shot'), fit = shots.filter(e => board.agrees(e)).length;
@@ -320,11 +350,6 @@ function hunt() {
   const top = shell('hunt', left, main, h('div', { class: 'right' }, logs, chat.el), tabs), stage = app.querySelector('.stage');
   stage.dataset.tab = 'plan';
 
-  const glow = (b, shot) => {
-    const c = shot.out === null ? '#8d7aa8' : mixInfo(shot.mix).color;
-    burst(...b.portCenter(shot.in), '#ffcf70', 16, 3);
-    if (shot.out !== null) setTimeout(() => burst(...b.portCenter(shot.out), c, shot.mix.includes('L') ? 46 : 28, 5), 420);
-  };
   return { board, update(before, ev) {
     const r = S.room, sameGame = before?.game === r.game && before.id === r.id;
     top();

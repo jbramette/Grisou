@@ -10,9 +10,9 @@ Jeu de déduction au laser, en ligne, de 1 à 6 joueurs. Création originale : n
 
 ![Écran d'accueil avec le formulaire de création et les galeries ouvertes](docs/accueil.jpg)
 
-**Placement** : cacher ses gemmes à la souris ou au clavier.
+**Placement** : cacher ses gemmes à la souris ou au clavier, et tester sa mine avec des tirs d'essai.
 
-![Grille de placement avec les sept gemmes posées](docs/placement.jpg)
+![Grille de placement avec les sept gemmes posées et quatre tirs d'essai](docs/placement.jpg)
 
 **Fin de partie** : la vraie mine et le trajet réel des lasers sont révélés.
 
